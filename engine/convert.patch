@@ -1,5 +1,5 @@
 diff --git a/rawler/src/dng/convert.rs b/rawler/src/dng/convert.rs
-index 0d3842b..7c92482 100644
+index 0d3842b..62fb1cf 100644
 --- a/rawler/src/dng/convert.rs
 +++ b/rawler/src/dng/convert.rs
 @@ -302,6 +302,16 @@ where
@@ -19,9 +19,76 @@ index 0d3842b..7c92482 100644
  
    log::info!(
      "DNG conversion: '{}', make: {}, model: {}, raw-image-count: {}",
-@@ -843,3 +853,5 @@ mod tests {
+@@ -402,7 +412,14 @@ where
+     let developed = if need_developed { load(true) } else { None };
+     let select = |force: bool| if force { developed.as_ref() } else { embedded.as_ref() };
+ 
+-    if params.preview {
++    let sony = rawimage.model.trim()=="DSC-RX100M7" && !params.force_preview
++      && original_filename.as_ref().to_ascii_lowercase().ends_with(".arw");
++    if let Some(image) = embedded.as_ref().filter(|_| sony)
++      && let Some(jpeg) = rx100::jpeg(rawfile) {
++      let mut preview = dng.subframe(1);
++      preview.camera_preview(image, jpeg)?;
++      preview.finalize()?;
++    } else if params.preview {
+       if let Some(image) = select(params.force_preview) {
+         let mut preview = dng.subframe(1);
+         preview.preview(image, PREVIEW_JPEG_QUALITY)?;
+@@ -843,3 +860,5 @@ mod tests {
      }
    }
  }
 +
 +#[path="rx100.rs"] mod rx100;
+diff --git a/rawler/src/dng/writer.rs b/rawler/src/dng/writer.rs
+index 43f22e3..1d8ce41 100644
+--- a/rawler/src/dng/writer.rs
++++ b/rawler/src/dng/writer.rs
+@@ -438,16 +438,7 @@ where
+     };
+     debug!("preview downscale: {} s", now.elapsed().as_secs_f32());
+ 
+-    self.ifd_mut().add_tag(TiffCommonTag::ImageWidth, Value::long(preview_img.width()));
+-    self.ifd_mut().add_tag(TiffCommonTag::ImageLength, Value::long(preview_img.height()));
+-    self.ifd_mut().add_tag(TiffCommonTag::Compression, CompressionMethod::ModernJPEG);
+-    self.ifd_mut().add_tag(TiffCommonTag::BitsPerSample, [8_u16, 8, 8]);
+-    self.ifd_mut().add_tag(TiffCommonTag::SampleFormat, [1_u16, 1, 1]);
+-    self.ifd_mut().add_tag(TiffCommonTag::PhotometricInt, PhotometricInterpretation::YCbCr);
+-    self.ifd_mut().add_tag(TiffCommonTag::RowsPerStrip, Value::long(preview_img.height()));
+-    self.ifd_mut().add_tag(TiffCommonTag::SamplesPerPixel, 3_u16);
+-    self.ifd_mut().add_tag(DngTag::PreviewColorSpace, PreviewColorSpace::SRgb); // Default for color previews, no DNGBackwardVersion 1.2 required
+-
++    self.preview_tags(&preview_img);
+     //ifd.add_tag(TiffRootTag::XResolution, Rational { n: 1, d: 1 })?;
+     //ifd.add_tag(TiffRootTag::YResolution, Rational { n: 1, d: 1 })?;
+     //ifd.add_tag(TiffRootTag::ResolutionUnit, ResolutionUnit::None.to_u16())?;
+@@ -468,6 +459,28 @@ where
+     Ok(())
+   }
+ 
++  fn preview_tags(&mut self, preview_img: &DynamicImage) {
++    self.ifd_mut().add_tag(TiffCommonTag::ImageWidth, Value::long(preview_img.width()));
++    self.ifd_mut().add_tag(TiffCommonTag::ImageLength, Value::long(preview_img.height()));
++    self.ifd_mut().add_tag(TiffCommonTag::Compression, CompressionMethod::ModernJPEG);
++    self.ifd_mut().add_tag(TiffCommonTag::BitsPerSample, [8_u16, 8, 8]);
++    self.ifd_mut().add_tag(TiffCommonTag::SampleFormat, [1_u16, 1, 1]);
++    self.ifd_mut().add_tag(TiffCommonTag::PhotometricInt, PhotometricInterpretation::YCbCr);
++    self.ifd_mut().add_tag(TiffCommonTag::RowsPerStrip, Value::long(preview_img.height()));
++    self.ifd_mut().add_tag(TiffCommonTag::SamplesPerPixel, 3_u16);
++    self.ifd_mut().add_tag(DngTag::PreviewColorSpace, PreviewColorSpace::SRgb); // Default for color previews, no DNGBackwardVersion 1.2 required
++
++  }
++
++  pub(super) fn camera_preview(&mut self, img: &DynamicImage, jpeg: &[u8]) -> Result<()> {
++    self.preview_tags(img);
++    let offset = self.writer.dng.position()?;
++    self.writer.dng.writer.write_all(jpeg)?;
++    self.ifd_mut().add_value(TiffCommonTag::StripOffsets, Value::Long(vec![offset]));
++    self.ifd_mut().add_tag(TiffCommonTag::StripByteCounts, Value::Long(vec![jpeg.len() as u32]));
++    Ok(())
++  }
++
+   pub fn finalize(self) -> Result<()> {
+     if let Some(ifd) = self.ifd {
+       let offset = ifd.build(&mut self.writer.dng)?;

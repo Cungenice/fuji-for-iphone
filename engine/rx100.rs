@@ -81,3 +81,17 @@ pub(super) fn correct(src:&[u16],profile:Profile)->Vec<u16>{
  }
  dst
 }
+
+// Keep the camera JPEG intact. The decoder already loaded this same IFD
+// for the thumbnail. Bounds-check independently before copying its bytes.
+pub(super) fn jpeg<'a>(source:&'a RawSource)->Option<&'a [u8]> {
+ let t=GenericTiffReader::new(&mut source.reader(),0,0,None,&[]).ok()?;
+ let read=|tag| match &t.root_ifd().get_entry(tag)?.value {
+   Value::Long(v) if v.len()==1 => Some(v[0] as usize),
+   _ => None,
+ };
+ let start=read(ExifTag::JPEGInterchangeFormat)?;
+ let size=read(ExifTag::JPEGInterchangeFormatLength)?;
+ let b=source.buf().get(start..start.checked_add(size)?)?;
+ (size<=16*1024*1024 && b.starts_with(&[255,216,255]) && b.ends_with(&[255,217])).then_some(b)
+}
