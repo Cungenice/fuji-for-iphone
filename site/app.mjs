@@ -55,7 +55,7 @@ $('convert').onclick=async()=>{
           source=new Blob([converted],{type:'image/x-adobe-dng'});
         }
         const info=item.isDng?item.info:await inspectDng(source);
-        const blob=await patchDng(source,info),name=outputName(item.file.name),url=URL.createObjectURL(blob);urls.push(url);
+        const blob=await patchDng(source,info,!item.isDng),name=outputName(item.file.name),url=URL.createObjectURL(blob);urls.push(url);
         card.append(element('p',(item.isDng?'相机信息校验通过':'RAW 已在本机转成 DNG')+' · 原照片未改动。保存后请在 Lightroom 中检查显示与配置文件。'));
         const actions=element('div',null,'actions');
         const download=element('a','下载 DNG','download');download.href=url;download.download=name;

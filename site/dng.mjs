@@ -18,7 +18,7 @@ export async function inspectDng(blob) {
   if (hd.getUint16(2,little) !== 42) fail('不支持的 DNG 文件头。');
   const root = hd.getUint32(4,little);
   if(root < 8) fail('DNG 主目录无效。');
-  const visited = new Set();
+  const visited = new Set(), dirs=[];
   let rootIfd;
   async function parseIfd(offset) {
     if(!offset) return;
@@ -42,6 +42,7 @@ export async function inspectDng(blob) {
     }
     const next=view.getUint32(count*12,little);
     const ifd={offset,entries,next};
+    dirs.push(ifd);
     if(offset===root) rootIfd=ifd;
     for(const e of entries) {
       if([330,34665,34853,40965].includes(e.tag)) {
@@ -62,9 +63,9 @@ export async function inspectDng(blob) {
     if(!e||e.type!==2) return '';
     return new TextDecoder().decode(await read(blob,e.valueOffset,Math.min(e.length,256))).replace(/\0.*$/s,'');
   }
-  return {header,little,rootIfd,version:[...ver].join('.'),make:await ascii(271),model:await ascii(272),camera:await ascii(50708),directories:visited.size};
+  return {header,little,rootIfd,dirs,version:[...ver].join('.'),make:await ascii(271),model:await ascii(272),camera:await ascii(50708),directories:visited.size};
 }
-export async function patchDng(blob, inspected) {
+export async function patchDng(blob, inspected, fromRaw=false) {
   const info=inspected||await inspectDng(blob);
   const retained=info.rootIfd.entries.filter(e=>!TAGS.has(e.tag));
   const count=retained.length+TAGS.size;
@@ -89,6 +90,57 @@ export async function patchDng(blob, inspected) {
   const output=new Blob([header,blob.slice(8),new Uint8Array(blob.size%2),tail],{type:'image/x-adobe-dng'});
   const check=await inspectDng(output);
   if(check.make!==TARGET.make||check.model!==TARGET.model||check.camera!==TARGET.camera) fail('输出校验未通过，未提供文件。');
+  if(fromRaw && info.model.trim()==='DSC-RX100M7' && check.dirs.some(d=>d.entries.some(e=>e.tag===50970))){
+    return frontLoad(output,check);
+  }
   return output;
 }
 export function outputName(name) {return name.replace(/\.[^.]+$/,'')+'_富士.dng';}
+
+// Only for this engine's classic TIFF output. Keep all directories near
+// the header so Apple thumbnail readers can find the Sony preview.
+// Keep image data in Blob slices and adjust absolute offsets once.
+async function frontLoad(blob,info){
+  const {dirs,little}=info;
+  const links=new Set([330,34665,34853,40965]);
+  const locations=new Map();
+  let size=8;
+  for(const d of dirs){
+    locations.set(d.offset,size);
+    size+=6+12*d.entries.length;
+    for(const e of d.entries) if(e.length>4) size+=e.length+(e.length%2);
+  }
+  if(size>1024*1024)return blob;
+  const head=new Uint8Array(size), view=new DataView(head.buffer);
+  const u32=(p,x)=>view.setUint32(p,x,little);
+  head.set(info.header);u32(4,8);
+  for(const d of dirs){
+    let p=locations.get(d.offset), pos=p+6+12*d.entries.length;
+    view.setUint16(p,d.entries.length,little);p+=2;
+    for(const e of d.entries){
+      head.set(e.raw,p);
+      let at=p+8;
+      if(e.length>4){
+        u32(p+8,pos);at=pos;
+        head.set(await read(blob,e.valueOffset,e.length),pos);
+        pos+=e.length+(e.length%2);
+      }
+      const link=links.has(e.tag);
+      if(link || [273,324,513].includes(e.tag)){
+        if(![4,13].includes(e.type))return blob;
+        for(let i=0;i<e.count;i++){
+          const q=at+4*i, old=view.getUint32(q,little);
+          if(!old)continue;
+          if(link&&!locations.has(old))return blob;
+          u32(q,link?locations.get(old):old+size-8);
+        }
+      }
+      p+=12;
+    }
+    u32(p,d.next?locations.get(d.next):0);
+  }
+  const result=new Blob([head,blob.slice(8)],{type:blob.type});
+  const check=await inspectDng(result);
+  if(check.camera!==TARGET.camera || check.directories!==dirs.length)return blob;
+  return result;
+}
