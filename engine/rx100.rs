@@ -30,7 +30,13 @@ fn interp(a:&[f32],t:f32)->f32 {
 }
 pub(super) fn correct(src:&[u16],profile:Profile)->Vec<u16>{
  let mut dst=vec![0;src.len()];
- let gain:Vec<f32>=profile.vig.iter().map(|x|((x/8192.-1.).exp2()-0.5).exp2()).collect();
+ // RX100 VII: after the geometric crop, Sony previews show very little
+ // residual falloff relative to the sensor. Limit additional compensation
+ // smoothly to 0.015 EV to avoid bright halos at large table values.
+ let gain:Vec<f32>=profile.vig.iter().map(|x|{
+   let stops=(x/8192.-1.).exp2()-0.5;
+   (0.015*(stops/0.05).tanh()).exp2()
+ }).collect();
  // Preserve the measured geometry for the calibrated wide-angle table.
  let wide=profile.dist==[1136.,1066.,901.,641.,311.,-69.,-485.,-922.,-1364.,-1771.,-2134.];
  // Quartic in squared normalized radius. Fit from matched JPEG/RAW points.
