@@ -1,0 +1,25 @@
+diff --git a/rawler/src/dng/convert.rs b/rawler/src/dng/convert.rs
+index 0d3842b..9394fbf 100644
+--- a/rawler/src/dng/convert.rs
++++ b/rawler/src/dng/convert.rs
+@@ -302,6 +302,14 @@ where
+   let mut rawimage = decoder.raw_image(rawfile, &raw_params, false)?;
+   rawimage.remove_opcodes(&params.remove_dng_opcodes);
+   let metadata = decoder.raw_metadata(rawfile, &raw_params)?;
++  if original_filename.as_ref().to_ascii_lowercase().ends_with(".arw")
++    && rawimage.model.trim() == "DSC-RX100M7"
++    && (rawimage.width,rawimage.height,rawimage.cpp)==(5504,3672,1)
++    && metadata.exif.focal_length.as_ref().is_some_and(|f| f.d!=0 && f.n as u64==9*f.d as u64) {
++    if let crate::rawimage::RawImageData::Integer(data)=&mut rawimage.data {
++      if data.len()==5504*3672 { *data=rx100::correct(data); }
++    }
++  }
+ 
+   log::info!(
+     "DNG conversion: '{}', make: {}, model: {}, raw-image-count: {}",
+@@ -843,3 +851,5 @@ mod tests {
+     }
+   }
+ }
++
++#[path="rx100.rs"] mod rx100;

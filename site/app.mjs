@@ -38,7 +38,7 @@ $('convert').onclick=async()=>{
   release();$('results').replaceChildren();let success=0;
   try{
     for(const [i,item] of items.entries()){
-      $('status').textContent=`正在本地转换 ${i+1} / ${items.length}… 首次加载转换引擎约 8 MB，请保持页面打开。`;
+      $('status').textContent=`正在本地转换 ${i+1} / ${items.length}… 首次加载转换引擎约 1.7 MB，请保持页面打开。`;
       await new Promise(r=>setTimeout(r,30));
       const card=element('div',null,'result');card.append(element('strong',item.file.name));
       try{

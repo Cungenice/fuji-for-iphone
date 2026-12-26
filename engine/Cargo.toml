@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "rawler-wasm-smoke"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rawler = { path = "../rawler" }
+wasm-bindgen = "0.2"
+uuid = { version = "1", features = ["js"] }
